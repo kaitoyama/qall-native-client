@@ -218,7 +218,6 @@ class _Controls extends StatelessWidget {
               _SmallButton(
                 icon: Icons.graphic_eq,
                 tooltip: 'サウンドボード',
-                // ウェビナーで発言権限がないときは、サウンドボードで音を流せない
                 onPressed: canPublish ? () => showSoundboard(context) : null,
               ),
               _SmallButton(
@@ -575,7 +574,6 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
             itemBuilder: (context, i) {
               final video = videos[i];
               return GestureDetector(
-                // 映像の外側 (黒い余白) をタップしても反応するようにする
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -606,12 +604,6 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
   }
 }
 
-/// 映像トラックの表示。
-///
-/// livekit_client は自分のカメラ映像 (LocalVideoTrack) をモバイルで描くとき、
-/// ピント合わせ (タップ) とカメラのズーム (ピンチ) のための GestureDetector で包む。
-/// それが「タップで全画面」・ページのスワイプ・全画面でのピンチ拡大とジェスチャーを奪い合い、
-/// 自分のカメラだけタップやスワイプが効かなくなるので、映像にはタッチを渡さない。
 class _VideoView extends StatelessWidget {
   const _VideoView({required this.video, super.key});
 
@@ -655,7 +647,6 @@ class _FullscreenVideoPageState extends State<_FullscreenVideoPage> {
   }
 }
 
-/// 全画面表示のレイアウト。映像を画面いっぱいに置き、左上に閉じるボタンを重ねる。
 @visibleForTesting
 class FullscreenVideoLayout extends StatelessWidget {
   const FullscreenVideoLayout({
@@ -671,9 +662,6 @@ class FullscreenVideoLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      // Scaffold の body には「0〜画面サイズ」のゆるい制約しか来ないので、そのままだと Stack が
-      // 閉じるボタンの大きさに縮み、映像 (Positioned.fill) も左上に小さく描かれてしまう。
-      // 画面いっぱいの大きさを明示する
       body: SizedBox.expand(
         child: Stack(
           children: [

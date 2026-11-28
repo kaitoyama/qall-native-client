@@ -39,14 +39,10 @@ class CallParticipant {
   final String userId;
   final bool isLocal;
 
-  /// LiveKit の参加者の Identity。同じユーザーでも端末ごと・参加ごとに異なる
   final String identity;
 
-  /// 同じユーザーが複数の端末で参加しているときの端末の表示名 (「端末1」など)。
-  /// 1台だけのときは null
   final String? deviceLabel;
 
-  /// 発言できるか (ウェビナーでは発言権限 = 管理権限を持つユーザーだけ)
   final bool canPublish;
   final bool isSpeaking;
   final bool isMuted;
@@ -64,8 +60,6 @@ class CallParticipant {
   );
 }
 
-/// 同じユーザーが複数の端末で参加しているとき、端末ごとに「端末1」「端末2」…の表示名を付ける。
-/// 番号は一覧に並んでいる順。
 List<CallParticipant> labelDevices(List<CallParticipant> participants) {
   final counts = <String, int>{};
   for (final p in participants) {
@@ -226,7 +220,6 @@ class QallCallController extends ChangeNotifier {
   Room? get room => _room;
   Stream<StampReaction> get reactions => _reactions.stream;
 
-  /// 画面に知らせたいこと (発言権限が付与された、など)
   Stream<String> get notices => _notices.stream;
 
   /// 通話中のチャンネルに投稿されたメッセージ (弾幕用)
@@ -256,7 +249,7 @@ class QallCallController extends ChangeNotifier {
     }
   }
 
-  /// 自分を先頭にした参加者一覧。同じユーザーが複数の端末で参加していれば端末ごとに並ぶ。
+  /// 自分を先頭にした参加者一覧。
   List<CallParticipant> get participants => labelDevices([
     for (final (userId, p) in _liveKitParticipants)
       CallParticipant(
@@ -270,23 +263,18 @@ class QallCallController extends ChangeNotifier {
       ),
   ]);
 
-  /// 通話中だけ有効な、参加者 (端末) ごとの音量。キーは Identity。
-  /// Identity は参加するたびに変わるので保存はせず、通話を抜けたら消す。
   final Map<String, double> _participantVolumes = {};
 
-  /// 参加者の音量 (端末ごとの音量 → ユーザーごとに保存された音量の順)
   double participantVolume(CallParticipant participant) =>
       _participantVolumes[participant.identity] ??
       settings().userVolume(participant.userId);
 
-  /// この通話の間だけ、この端末の音量を変える
   void setParticipantVolume(String identity, double volume) {
     _participantVolumes[identity] = volume;
     _applyVolumes();
     _notify();
   }
 
-  /// 端末ごとの音量をやめて、ユーザーごとに保存された音量に戻す
   void clearParticipantVolume(String identity) {
     if (_participantVolumes.remove(identity) == null) return;
     _applyVolumes();
@@ -449,7 +437,6 @@ class QallCallController extends ChangeNotifier {
 
   Future<void> toggleMicrophone() => setMicrophoneEnabled(!isMicEnabled);
 
-  /// ウェビナーで、ユーザーに発言権限 (= 管理権限) を付与・剥奪する
   Future<void> setSpeakingPermission(String userId, bool canPublish) async {
     final channelId = _channelId;
     if (channelId == null) return;
@@ -467,13 +454,10 @@ class QallCallController extends ChangeNotifier {
     }
   }
 
-  /// 自分の発言権限が変わったとき
   Future<void> _onLocalPublishPermissionChanged(bool canPublish) async {
     final local = _local;
     if (local == null) return;
     if (canPublish) {
-      // Web版の参加者一覧はマイクトラックの有無で判定しているので公開はするが、
-      // 付与されてすぐ声が流れないようにミュートしておく
       if (await _requestMicrophonePermission()) {
         await local.setMicrophoneEnabled(
           true,
@@ -483,7 +467,6 @@ class QallCallController extends ChangeNotifier {
       }
       _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
     } else {
-      // 公開していたトラックはサーバーが止める
       if (Platform.isIOS && BroadcastManager().isBroadcasting) {
         await BroadcastManager().requestStop();
       }

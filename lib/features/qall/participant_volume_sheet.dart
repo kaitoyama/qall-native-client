@@ -6,9 +6,6 @@ import '../settings/call_settings.dart';
 import 'call_controller.dart';
 
 /// 参加者ごとの音量 (Web版の参加者一覧の音量スライダーに相当)。
-///
-/// 同じユーザーが複数の端末で参加しているとき ([CallParticipant.deviceLabel] があるとき) は、
-/// その端末だけの音量を通話中だけ変える。1台だけのときはユーザーの音量として保存する。
 Future<void> showParticipantVolume(
   BuildContext context,
   CallParticipant participant,
@@ -69,7 +66,6 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
 
   bool get _perDevice => participant.deviceLabel != null;
 
-  /// シートを開いてから権限などが変わっていれば、最新の状態を使う
   CallParticipant _currentParticipant(QallCallController call) =>
       call.participants
           .where((p) => p.identity == participant.identity)
@@ -79,7 +75,6 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final call = ref.watch(qallCallProvider);
-    // ユーザーの音量が変わったときにも作り直す
     ref.watch(
       callSettingsProvider.select((s) => s.userVolume(participant.userId)),
     );
@@ -158,7 +153,6 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
                     child: const Text('100% に戻す'),
                   ),
                 ),
-                // ウェビナーで自分が発言権限 (= 管理権限) を持っていれば、付与・剥奪できる
                 if (call.isWebinar && call.canPublish)
                   _SpeakingPermissionTile(
                     call: call,

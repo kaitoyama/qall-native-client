@@ -231,8 +231,6 @@ class SoundboardItem {
     this.creatorId,
   });
 
-  /// API 定義のフィールド (soundId / soundName) を優先して読み、
-  /// 古い traQ が返していた id / name にも対応する。
   factory SoundboardItem.fromJson(Map<String, dynamic> json) {
     String? uuid(Object? v) =>
         v is String && isUuid(v) && v != _nilUuid ? v : null;

@@ -4,7 +4,6 @@ import 'package:qall/features/qall/call_page.dart';
 
 void main() {
   testWidgets('the video fills the screen in full screen', (tester) async {
-    // iPhone くらいの大きさで、上にステータスバーの余白がある
     tester.view.physicalSize = const Size(1179, 2556);
     tester.view.devicePixelRatio = 3;
     tester.view.padding = const FakeViewPadding(top: 177);
@@ -26,7 +25,6 @@ void main() {
       Offset.zero & const Size(393, 852),
     );
 
-    // 閉じるボタンはステータスバーの下に、小さいまま出る
     final closeButton = tester.getRect(find.byTooltip('閉じる'));
     expect(closeButton.top, greaterThanOrEqualTo(59));
     expect(closeButton.width, lessThan(100));
