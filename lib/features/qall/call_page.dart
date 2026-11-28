@@ -648,24 +648,48 @@ class _FullscreenVideoPageState extends State<_FullscreenVideoPage> {
 
   @override
   Widget build(BuildContext context) {
+    return FullscreenVideoLayout(
+      video: _VideoView(video: widget.video),
+      onClose: () => Navigator.of(context).pop(),
+    );
+  }
+}
+
+/// 全画面表示のレイアウト。映像を画面いっぱいに置き、左上に閉じるボタンを重ねる。
+@visibleForTesting
+class FullscreenVideoLayout extends StatelessWidget {
+  const FullscreenVideoLayout({
+    required this.video,
+    required this.onClose,
+    super.key,
+  });
+
+  final Widget video;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: InteractiveViewer(
-              maxScale: 6,
-              child: _VideoView(video: widget.video),
+      // Scaffold の body には「0〜画面サイズ」のゆるい制約しか来ないので、そのままだと Stack が
+      // 閉じるボタンの大きさに縮み、映像 (Positioned.fill) も左上に小さく描かれてしまう。
+      // 画面いっぱいの大きさを明示する
+      body: SizedBox.expand(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(maxScale: 6, child: video),
             ),
-          ),
-          SafeArea(
-            child: IconButton(
-              color: Colors.white,
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.of(context).pop(),
+            SafeArea(
+              child: IconButton(
+                color: Colors.white,
+                tooltip: '閉じる',
+                icon: const Icon(Icons.close),
+                onPressed: onClose,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
