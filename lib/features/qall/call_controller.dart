@@ -27,6 +27,8 @@ class CallParticipant {
   const CallParticipant({
     required this.userId,
     required this.isLocal,
+    this.identity = '',
+    this.deviceLabel,
     this.isSpeaking = false,
     this.isMuted = false,
     this.isScreenSharing = false,
@@ -35,9 +37,45 @@ class CallParticipant {
   /// traQ のユーザーID
   final String userId;
   final bool isLocal;
+
+  /// LiveKit の参加者の Identity。同じユーザーでも端末ごと・参加ごとに異なる
+  final String identity;
+
+  /// 同じユーザーが複数の端末で参加しているときの端末の表示名 (「端末1」など)。
+  /// 1台だけのときは null
+  final String? deviceLabel;
   final bool isSpeaking;
   final bool isMuted;
   final bool isScreenSharing;
+
+  CallParticipant withDeviceLabel(String? label) => CallParticipant(
+    userId: userId,
+    isLocal: isLocal,
+    identity: identity,
+    deviceLabel: label,
+    isSpeaking: isSpeaking,
+    isMuted: isMuted,
+    isScreenSharing: isScreenSharing,
+  );
+}
+
+/// 同じユーザーが複数の端末で参加しているとき、端末ごとに「端末1」「端末2」…の表示名を付ける。
+/// 番号は一覧に並んでいる順。
+List<CallParticipant> labelDevices(List<CallParticipant> participants) {
+  final counts = <String, int>{};
+  for (final p in participants) {
+    counts[p.userId] = (counts[p.userId] ?? 0) + 1;
+  }
+  final indexes = <String, int>{};
+  return [
+    for (final p in participants)
+      if ((counts[p.userId] ?? 0) <= 1)
+        p.withDeviceLabel(null)
+      else
+        p.withDeviceLabel(
+          '端末${indexes[p.userId] = (indexes[p.userId] ?? 0) + 1}',
+        ),
+  ];
 }
 
 /// 画面に表示する映像トラック (画面共有 or カメラ)。
@@ -209,17 +247,41 @@ class QallCallController extends ChangeNotifier {
     }
   }
 
-  /// 自分を先頭にした参加者一覧。
-  List<CallParticipant> get participants => [
+  /// 自分を先頭にした参加者一覧。同じユーザーが複数の端末で参加していれば端末ごとに並ぶ。
+  List<CallParticipant> get participants => labelDevices([
     for (final (userId, p) in _liveKitParticipants)
       CallParticipant(
         userId: userId,
         isLocal: p is LocalParticipant,
+        identity: p.identity,
         isSpeaking: p.isSpeaking,
         isMuted: !p.isMicrophoneEnabled(),
         isScreenSharing: p.isScreenShareEnabled(),
       ),
-  ];
+  ]);
+
+  /// 通話中だけ有効な、参加者 (端末) ごとの音量。キーは Identity。
+  /// Identity は参加するたびに変わるので保存はせず、通話を抜けたら消す。
+  final Map<String, double> _participantVolumes = {};
+
+  /// 参加者の音量 (端末ごとの音量 → ユーザーごとに保存された音量の順)
+  double participantVolume(CallParticipant participant) =>
+      _participantVolumes[participant.identity] ??
+      settings().userVolume(participant.userId);
+
+  /// この通話の間だけ、この端末の音量を変える
+  void setParticipantVolume(String identity, double volume) {
+    _participantVolumes[identity] = volume;
+    _applyVolumes();
+    _notify();
+  }
+
+  /// 端末ごとの音量をやめて、ユーザーごとに保存された音量に戻す
+  void clearParticipantVolume(String identity) {
+    if (_participantVolumes.remove(identity) == null) return;
+    _applyVolumes();
+    _notify();
+  }
 
   /// 表示可能な映像。画面共有を先に並べる。
   List<CallVideo> get videos {
@@ -333,6 +395,7 @@ class QallCallController extends ChangeNotifier {
     _channelId = null;
     _isWebinar = false;
     _status = CallStatus.idle;
+    _participantVolumes.clear();
 
     await _stopFeed();
     unawaited(QallAudio.stopSpeaking().catchError((Object _) {}));
@@ -586,7 +649,9 @@ class QallCallController extends ChangeNotifier {
       // サウンドボードなど traQ ユーザーでない参加者はマスターボリュームのみ
       final volume = userId == null
           ? s.masterVolume
-          : s.effectiveVolume(userId);
+          : s.masterVolume *
+                (_participantVolumes[participant.identity] ??
+                    s.userVolume(userId));
       for (final pub in participant.audioTrackPublications) {
         final track = pub.track;
         if (track == null) continue;

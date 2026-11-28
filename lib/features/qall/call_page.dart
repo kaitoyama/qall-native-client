@@ -454,7 +454,7 @@ class _ParticipantTile extends ConsumerWidget {
       // 他の参加者をタップすると、その人の音量を調整できる
       onTap: participant.isLocal
           ? null
-          : () => showParticipantVolume(context, userId),
+          : () => showParticipantVolume(context, participant),
       child: _tileBody(context, ref, userId, muted, scheme),
     );
   }
@@ -514,6 +514,13 @@ class _ParticipantTile extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.labelMedium,
         ),
+        if (participant.deviceLabel case final label?)
+          Text(
+            label,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
+          ),
       ],
     );
   }
@@ -553,6 +560,8 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
             itemBuilder: (context, i) {
               final video = videos[i];
               return GestureDetector(
+                // 映像の外側 (黒い余白) をタップしても反応するようにする
+                behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     fullscreenDialog: true,
@@ -561,11 +570,7 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
                 ),
                 child: Container(
                   color: Colors.black,
-                  child: VideoTrackRenderer(
-                    video.track,
-                    key: ValueKey(video.id),
-                    fit: VideoViewFit.contain,
-                  ),
+                  child: _VideoView(video: video, key: ValueKey(video.id)),
                 ),
               );
             },
@@ -584,6 +589,23 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
       ],
     );
   }
+}
+
+/// 映像トラックの表示。
+///
+/// livekit_client は自分のカメラ映像 (LocalVideoTrack) をモバイルで描くとき、
+/// ピント合わせ (タップ) とカメラのズーム (ピンチ) のための GestureDetector で包む。
+/// それが「タップで全画面」・ページのスワイプ・全画面でのピンチ拡大とジェスチャーを奪い合い、
+/// 自分のカメラだけタップやスワイプが効かなくなるので、映像にはタッチを渡さない。
+class _VideoView extends StatelessWidget {
+  const _VideoView({required this.video, super.key});
+
+  final CallVideo video;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: VideoTrackRenderer(video.track, fit: VideoViewFit.contain),
+  );
 }
 
 /// 全画面表示。ピンチで拡大できるのでスマホでも画面共有の文字が読める。
@@ -618,10 +640,7 @@ class _FullscreenVideoPageState extends State<_FullscreenVideoPage> {
           Positioned.fill(
             child: InteractiveViewer(
               maxScale: 6,
-              child: VideoTrackRenderer(
-                widget.video.track,
-                fit: VideoViewFit.contain,
-              ),
+              child: _VideoView(video: widget.video),
             ),
           ),
           SafeArea(
