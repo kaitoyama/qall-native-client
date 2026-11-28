@@ -203,6 +203,25 @@ class TraqApi {
         return res.data!['token'] as String;
       });
 
+  /// ウェビナーで、ユーザーに発言権限 (= 管理権限) を付与・剥奪する。
+  /// 発言権限を持つユーザーだけが変更できる。
+  Future<void> changeSpeakingPermission({
+    required String roomId,
+    required String userId,
+    required bool canPublish,
+  }) => _call(() async {
+    // API 定義の形は `[{"users": [...]}]` だが、古い traQ は `{"users": [...]}` しか
+    // 受け付けないので、どちらの traQ でも通るオブジェクトの形で送る
+    await _dio.patch<void>(
+      '/qall/rooms/${Uri.encodeComponent(roomId)}/participants',
+      data: {
+        'users': [
+          {'userId': userId, 'canPublish': canPublish},
+        ],
+      },
+    );
+  });
+
   Future<List<QallRoom>> getQallRooms() => _call(() async {
     final res = await _dio.get<List<dynamic>?>('/qall/rooms');
     return (res.data ?? const [])

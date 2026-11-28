@@ -18,12 +18,63 @@ Future<void> showParticipantVolume(
   builder: (_) => _ParticipantVolumeSheet(participant: participant),
 );
 
+class _SpeakingPermissionTile extends StatefulWidget {
+  const _SpeakingPermissionTile({
+    required this.call,
+    required this.participant,
+  });
+
+  final QallCallController call;
+  final CallParticipant participant;
+
+  @override
+  State<_SpeakingPermissionTile> createState() =>
+      _SpeakingPermissionTileState();
+}
+
+class _SpeakingPermissionTileState extends State<_SpeakingPermissionTile> {
+  bool _busy = false;
+
+  Future<void> _change(bool canPublish) async {
+    setState(() => _busy = true);
+    try {
+      await widget.call.setSpeakingPermission(
+        widget.participant.userId,
+        canPublish,
+      );
+    } on CallException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text('発言権限'),
+    subtitle: const Text('発言権限を持つ人は、ほかの人の発言権限も変更できます'),
+    value: widget.participant.canPublish,
+    onChanged: _busy ? null : _change,
+  );
+}
+
 class _ParticipantVolumeSheet extends ConsumerWidget {
   const _ParticipantVolumeSheet({required this.participant});
 
   final CallParticipant participant;
 
   bool get _perDevice => participant.deviceLabel != null;
+
+  /// シートを開いてから権限などが変わっていれば、最新の状態を使う
+  CallParticipant _currentParticipant(QallCallController call) =>
+      call.participants
+          .where((p) => p.identity == participant.identity)
+          .firstOrNull ??
+      participant;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -107,6 +158,12 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
                     child: const Text('100% に戻す'),
                   ),
                 ),
+                // ウェビナーで自分が発言権限 (= 管理権限) を持っていれば、付与・剥奪できる
+                if (call.isWebinar && call.canPublish)
+                  _SpeakingPermissionTile(
+                    call: call,
+                    participant: _currentParticipant(call),
+                  ),
               ],
             ),
           ),

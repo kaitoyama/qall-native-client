@@ -29,6 +29,7 @@ class CallParticipant {
     required this.isLocal,
     this.identity = '',
     this.deviceLabel,
+    this.canPublish = true,
     this.isSpeaking = false,
     this.isMuted = false,
     this.isScreenSharing = false,
@@ -44,6 +45,9 @@ class CallParticipant {
   /// 同じユーザーが複数の端末で参加しているときの端末の表示名 (「端末1」など)。
   /// 1台だけのときは null
   final String? deviceLabel;
+
+  /// 発言できるか (ウェビナーでは発言権限 = 管理権限を持つユーザーだけ)
+  final bool canPublish;
   final bool isSpeaking;
   final bool isMuted;
   final bool isScreenSharing;
@@ -53,6 +57,7 @@ class CallParticipant {
     isLocal: isLocal,
     identity: identity,
     deviceLabel: label,
+    canPublish: canPublish,
     isSpeaking: isSpeaking,
     isMuted: isMuted,
     isScreenSharing: isScreenSharing,
@@ -182,6 +187,7 @@ class QallCallController extends ChangeNotifier {
   bool _disposed = false;
   int _attempt = 0;
   final _reactions = StreamController<StampReaction>.broadcast();
+  final _notices = StreamController<String>.broadcast();
   Timer? _broadcastRequestTimeout;
 
   AudioCaptureOptions get _micOptions {
@@ -220,6 +226,9 @@ class QallCallController extends ChangeNotifier {
   Room? get room => _room;
   Stream<StampReaction> get reactions => _reactions.stream;
 
+  /// 画面に知らせたいこと (発言権限が付与された、など)
+  Stream<String> get notices => _notices.stream;
+
   /// 通話中のチャンネルに投稿されたメッセージ (弾幕用)
   Stream<Message> get channelMessages => _channelMessages.stream;
 
@@ -254,6 +263,7 @@ class QallCallController extends ChangeNotifier {
         userId: userId,
         isLocal: p is LocalParticipant,
         identity: p.identity,
+        canPublish: p.permissions.canPublish,
         isSpeaking: p.isSpeaking,
         isMuted: !p.isMicrophoneEnabled(),
         isScreenSharing: p.isScreenShareEnabled(),
@@ -438,6 +448,51 @@ class QallCallController extends ChangeNotifier {
   }
 
   Future<void> toggleMicrophone() => setMicrophoneEnabled(!isMicEnabled);
+
+  /// ウェビナーで、ユーザーに発言権限 (= 管理権限) を付与・剥奪する
+  Future<void> setSpeakingPermission(String userId, bool canPublish) async {
+    final channelId = _channelId;
+    if (channelId == null) return;
+    try {
+      await api.changeSpeakingPermission(
+        roomId: channelId,
+        userId: userId,
+        canPublish: canPublish,
+      );
+    } on TraqApiException catch (e) {
+      if (e.statusCode == 400 && !canPublish) {
+        throw const CallException('発言権限を持つ人が1人もいなくなるため、外せません');
+      }
+      throw CallException('発言権限の変更に失敗しました: ${e.message}');
+    }
+  }
+
+  /// 自分の発言権限が変わったとき
+  Future<void> _onLocalPublishPermissionChanged(bool canPublish) async {
+    final local = _local;
+    if (local == null) return;
+    if (canPublish) {
+      // Web版の参加者一覧はマイクトラックの有無で判定しているので公開はするが、
+      // 付与されてすぐ声が流れないようにミュートしておく
+      if (await _requestMicrophonePermission()) {
+        await local.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: _micOptions,
+        );
+        await local.setMicrophoneEnabled(false);
+      }
+      _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
+    } else {
+      // 公開していたトラックはサーバーが止める
+      if (Platform.isIOS && BroadcastManager().isBroadcasting) {
+        await BroadcastManager().requestStop();
+      }
+      unawaited(_background.setScreenSharing(false));
+      _notices.add('発言権限がなくなりました');
+    }
+    await _updateNotification();
+    _notify();
+  }
 
   Future<void> setSpeakerOn(bool on) async {
     _speakerOn = on;
@@ -755,6 +810,17 @@ class QallCallController extends ChangeNotifier {
       case ParticipantDisconnectedEvent(:final participant)
           when userIdFromIdentity(participant.identity) != null:
         _playEffect('qall_left');
+      case ParticipantPermissionsUpdatedEvent(
+            :final participant,
+            :final permissions,
+            :final oldPermissions,
+          )
+          when participant is LocalParticipant &&
+              permissions.canPublish != oldPermissions.canPublish:
+        unawaited(
+          _onLocalPublishPermissionChanged(permissions.canPublish)
+              .catchError((Object e) => debugPrint('permission change: $e')),
+        );
       case RoomMetadataChangedEvent(:final metadata):
         _isWebinar = _isWebinar || _roomIsWebinar(metadata);
       default:
@@ -813,6 +879,7 @@ class QallCallController extends ChangeNotifier {
     }
     unawaited(_teardown());
     _reactions.close();
+    _notices.close();
     _channelMessages.close();
     super.dispose();
   }
