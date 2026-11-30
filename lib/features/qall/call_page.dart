@@ -454,7 +454,7 @@ class _ParticipantTile extends ConsumerWidget {
       // 他の参加者をタップすると、その人の音量を調整できる
       onTap: participant.isLocal
           ? null
-          : () => showParticipantVolume(context, userId),
+          : () => showParticipantVolume(context, participant),
       child: _tileBody(context, ref, userId, muted, scheme),
     );
   }
@@ -514,6 +514,13 @@ class _ParticipantTile extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.labelMedium,
         ),
+        if (participant.deviceLabel case final label?)
+          Text(
+            label,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
+          ),
       ],
     );
   }
