@@ -27,6 +27,7 @@ class CallParticipant {
   const CallParticipant({
     required this.userId,
     required this.isLocal,
+    this.canPublish = true,
     this.isSpeaking = false,
     this.isMuted = false,
     this.isScreenSharing = false,
@@ -35,6 +36,8 @@ class CallParticipant {
   /// traQ のユーザーID
   final String userId;
   final bool isLocal;
+
+  final bool canPublish;
   final bool isSpeaking;
   final bool isMuted;
   final bool isScreenSharing;
@@ -144,6 +147,7 @@ class QallCallController extends ChangeNotifier {
   bool _disposed = false;
   int _attempt = 0;
   final _reactions = StreamController<StampReaction>.broadcast();
+  final _notices = StreamController<String>.broadcast();
   Timer? _broadcastRequestTimeout;
 
   AudioCaptureOptions get _micOptions {
@@ -182,6 +186,8 @@ class QallCallController extends ChangeNotifier {
   Room? get room => _room;
   Stream<StampReaction> get reactions => _reactions.stream;
 
+  Stream<String> get notices => _notices.stream;
+
   /// 通話中のチャンネルに投稿されたメッセージ (弾幕用)
   Stream<Message> get channelMessages => _channelMessages.stream;
 
@@ -215,6 +221,7 @@ class QallCallController extends ChangeNotifier {
       CallParticipant(
         userId: userId,
         isLocal: p is LocalParticipant,
+        canPublish: p.permissions.canPublish,
         isSpeaking: p.isSpeaking,
         isMuted: !p.isMicrophoneEnabled(),
         isScreenSharing: p.isScreenShareEnabled(),
@@ -375,6 +382,46 @@ class QallCallController extends ChangeNotifier {
   }
 
   Future<void> toggleMicrophone() => setMicrophoneEnabled(!isMicEnabled);
+
+  Future<void> setSpeakingPermission(String userId, bool canPublish) async {
+    final channelId = _channelId;
+    if (channelId == null) return;
+    try {
+      await api.changeSpeakingPermission(
+        roomId: channelId,
+        userId: userId,
+        canPublish: canPublish,
+      );
+    } on TraqApiException catch (e) {
+      if (e.statusCode == 400 && !canPublish) {
+        throw const CallException('発言権限を持つ人が1人もいなくなるため、外せません');
+      }
+      throw CallException('発言権限の変更に失敗しました: ${e.message}');
+    }
+  }
+
+  Future<void> _onLocalPublishPermissionChanged(bool canPublish) async {
+    final local = _local;
+    if (local == null) return;
+    if (canPublish) {
+      if (await _requestMicrophonePermission()) {
+        await local.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: _micOptions,
+        );
+        await local.setMicrophoneEnabled(false);
+      }
+      _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
+    } else {
+      if (Platform.isIOS && BroadcastManager().isBroadcasting) {
+        await BroadcastManager().requestStop();
+      }
+      unawaited(_background.setScreenSharing(false));
+      _notices.add('発言権限がなくなりました');
+    }
+    await _updateNotification();
+    _notify();
+  }
 
   Future<void> setSpeakerOn(bool on) async {
     _speakerOn = on;
@@ -690,6 +737,17 @@ class QallCallController extends ChangeNotifier {
       case ParticipantDisconnectedEvent(:final participant)
           when userIdFromIdentity(participant.identity) != null:
         _playEffect('qall_left');
+      case ParticipantPermissionsUpdatedEvent(
+            :final participant,
+            :final permissions,
+            :final oldPermissions,
+          )
+          when participant is LocalParticipant &&
+              permissions.canPublish != oldPermissions.canPublish:
+        unawaited(
+          _onLocalPublishPermissionChanged(permissions.canPublish)
+              .catchError((Object e) => debugPrint('permission change: $e')),
+        );
       case RoomMetadataChangedEvent(:final metadata):
         _isWebinar = _isWebinar || _roomIsWebinar(metadata);
       default:
@@ -748,6 +806,7 @@ class QallCallController extends ChangeNotifier {
     }
     unawaited(_teardown());
     _reactions.close();
+    _notices.close();
     _channelMessages.close();
     super.dispose();
   }

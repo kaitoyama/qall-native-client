@@ -203,6 +203,21 @@ class TraqApi {
         return res.data!['token'] as String;
       });
 
+  Future<void> changeSpeakingPermission({
+    required String roomId,
+    required String userId,
+    required bool canPublish,
+  }) => _call(() async {
+    await _dio.patch<void>(
+      '/qall/rooms/${Uri.encodeComponent(roomId)}/participants',
+      data: {
+        'users': [
+          {'userId': userId, 'canPublish': canPublish},
+        ],
+      },
+    );
+  });
+
   Future<List<QallRoom>> getQallRooms() => _call(() async {
     final res = await _dio.get<List<dynamic>?>('/qall/rooms');
     return (res.data ?? const [])
