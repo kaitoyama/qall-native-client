@@ -553,6 +553,7 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
             itemBuilder: (context, i) {
               final video = videos[i];
               return GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     fullscreenDialog: true,
@@ -561,11 +562,7 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
                 ),
                 child: Container(
                   color: Colors.black,
-                  child: VideoTrackRenderer(
-                    video.track,
-                    key: ValueKey(video.id),
-                    fit: VideoViewFit.contain,
-                  ),
+                  child: _VideoView(video: video, key: ValueKey(video.id)),
                 ),
               );
             },
@@ -584,6 +581,17 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
       ],
     );
   }
+}
+
+class _VideoView extends StatelessWidget {
+  const _VideoView({required this.video, super.key});
+
+  final CallVideo video;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: VideoTrackRenderer(video.track, fit: VideoViewFit.contain),
+  );
 }
 
 /// 全画面表示。ピンチで拡大できるのでスマホでも画面共有の文字が読める。
@@ -611,27 +619,44 @@ class _FullscreenVideoPageState extends State<_FullscreenVideoPage> {
 
   @override
   Widget build(BuildContext context) {
+    return FullscreenVideoLayout(
+      video: _VideoView(video: widget.video),
+      onClose: () => Navigator.of(context).pop(),
+    );
+  }
+}
+
+@visibleForTesting
+class FullscreenVideoLayout extends StatelessWidget {
+  const FullscreenVideoLayout({
+    required this.video,
+    required this.onClose,
+    super.key,
+  });
+
+  final Widget video;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: InteractiveViewer(
-              maxScale: 6,
-              child: VideoTrackRenderer(
-                widget.video.track,
-                fit: VideoViewFit.contain,
+      body: SizedBox.expand(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(maxScale: 6, child: video),
+            ),
+            SafeArea(
+              child: IconButton(
+                color: Colors.white,
+                tooltip: '閉じる',
+                icon: const Icon(Icons.close),
+                onPressed: onClose,
               ),
             ),
-          ),
-          SafeArea(
-            child: IconButton(
-              color: Colors.white,
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
