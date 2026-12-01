@@ -70,6 +70,12 @@ double participantVolumeOf({
     (deviceCount > 1 ? deviceVolumes[identity] : null) ??
     settings.userVolume(userId);
 
+Future<LocalAudioTrack> muteBeforePublishing(LocalAudioTrack track) async {
+  await track.start();
+  await track.mute(stopOnMute: false);
+  return track;
+}
+
 List<CallParticipant> labelDevices(List<CallParticipant> participants) {
   final counts = <String, int>{};
   for (final p in participants) {
@@ -257,6 +263,25 @@ class QallCallController extends ChangeNotifier {
     ]) {
       if (userIdFromIdentity(p.identity) case final userId?) yield (userId, p);
     }
+  }
+
+  Future<bool> _publishMutedMicrophone(LocalParticipant local) async {
+    bool stillAllowed() =>
+        identical(_local, local) &&
+        canPublish &&
+        local.getTrackPublicationBySource(TrackSource.microphone) == null;
+
+    if (!stillAllowed()) return false;
+    final track = await muteBeforePublishing(
+      await LocalAudioTrack.create(_micOptions),
+    );
+    if (!stillAllowed()) {
+      await track.stop();
+      return false;
+    }
+    await local.publishAudioTrack(track);
+    await _applyNoiseReduction(settings());
+    return true;
   }
 
   /// 自分を先頭にした参加者一覧。
@@ -477,15 +502,12 @@ class QallCallController extends ChangeNotifier {
 
   Future<void> _onLocalPublishPermissionChanged(bool canPublish) async {
     final local = _local;
-    if (local == null) return;
+    if (local == null || _status != CallStatus.connected) return;
     if (canPublish) {
-      if (await _requestMicrophonePermission()) {
-        final track = await LocalAudioTrack.create(_micOptions);
-        await track.mute(stopOnMute: false);
-        await local.publishAudioTrack(track);
-        _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
-      } else {
+      if (!await _requestMicrophonePermission()) {
         _notices.add('発言権限が付与されました。話すには端末の設定でマイクを許可してください');
+      } else if (await _publishMutedMicrophone(local)) {
+        _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
       }
     } else {
       if (Platform.isIOS && BroadcastManager().isBroadcasting) {

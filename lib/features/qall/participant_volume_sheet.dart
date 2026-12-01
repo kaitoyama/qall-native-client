@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../widgets/user_avatar.dart';
 import '../settings/call_settings.dart';
@@ -20,18 +21,19 @@ bool canSpeak(
   WidgetRef ref,
   QallCallController call,
   CallParticipant participant,
-) {
-  final channelId = call.channelId;
-  final stored = channelId == null
+) => canSpeakIn(
+  call.channelId == null
       ? null
-      : ref
-            .watch(qallRoomsProvider)
-            .value?[channelId]
-            ?.participants
-            .where((p) => p.identity == participant.identity)
-            .firstOrNull;
-  return stored?.canPublish ?? participant.canPublish;
-}
+      : ref.watch(qallRoomsProvider).value?[call.channelId],
+  participant,
+);
+
+bool canSpeakIn(QallRoom? room, CallParticipant participant) =>
+    room?.participants
+        .where((p) => p.identity == participant.identity)
+        .firstOrNull
+        ?.canPublish ??
+    participant.canPublish;
 
 class _SpeakingPermissionTile extends StatefulWidget {
   const _SpeakingPermissionTile({
@@ -87,6 +89,9 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final call = ref.watch(qallCallProvider);
+    final room = call.channelId == null
+        ? null
+        : ref.watch(qallRoomsProvider).value?[call.channelId];
     ref.watch(
       callSettingsProvider.select((s) => s.userVolume(participant.userId)),
     );
@@ -176,7 +181,7 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
                   _SpeakingPermissionTile(
                     call: call,
                     participant: participant,
-                    canPublish: canSpeak(ref, call, participant),
+                    canPublish: canSpeakIn(room, participant),
                   ),
               ],
             ),

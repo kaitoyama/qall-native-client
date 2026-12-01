@@ -14,7 +14,6 @@ class TraqApiException implements Exception {
   String toString() => message;
 }
 
-/// traQ API v3 のクライアント。OAuth2 のアクセストークンで認証する。
 List<String> speakingPermissionErrors(Object? body) {
   final results = body is Map ? body['results'] : body;
   if (results is! List) return const [];
@@ -25,6 +24,7 @@ List<String> speakingPermissionErrors(Object? body) {
   ];
 }
 
+/// traQ API v3 のクライアント。OAuth2 のアクセストークンで認証する。
 class TraqApi {
   TraqApi({
     required this.origin,
