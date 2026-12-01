@@ -15,6 +15,16 @@ class TraqApiException implements Exception {
 }
 
 /// traQ API v3 のクライアント。OAuth2 のアクセストークンで認証する。
+List<String> speakingPermissionErrors(Object? body) {
+  final results = body is Map ? body['results'] : body;
+  if (results is! List) return const [];
+  return [
+    for (final r in results)
+      if (r is Map && r['status'] != 'success')
+        '${r['errorMessage'] ?? r['error'] ?? r['status']}',
+  ];
+}
+
 class TraqApi {
   TraqApi({
     required this.origin,
@@ -203,12 +213,12 @@ class TraqApi {
         return res.data!['token'] as String;
       });
 
-  Future<void> changeSpeakingPermission({
+  Future<List<String>> changeSpeakingPermission({
     required String roomId,
     required String userId,
     required bool canPublish,
   }) => _call(() async {
-    await _dio.patch<void>(
+    final res = await _dio.patch<dynamic>(
       '/qall/rooms/${Uri.encodeComponent(roomId)}/participants',
       data: {
         'users': [
@@ -216,6 +226,7 @@ class TraqApi {
         ],
       },
     );
+    return speakingPermissionErrors(res.data);
   });
 
   Future<List<QallRoom>> getQallRooms() => _call(() async {

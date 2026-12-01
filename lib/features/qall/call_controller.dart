@@ -362,7 +362,7 @@ class QallCallController extends ChangeNotifier {
       _listener = room.createListener()..listen(_onRoomEvent);
       await room.connect(endpoint, token);
       if (cancelled()) return;
-      _isWebinar = _isWebinar || _roomIsWebinar(room.metadata);
+      _isWebinar = _roomIsWebinar(room.metadata);
 
       if (canPublish && micGranted) {
         await room.localParticipant?.setMicrophoneEnabled(
@@ -457,17 +457,21 @@ class QallCallController extends ChangeNotifier {
   Future<void> setSpeakingPermission(String userId, bool canPublish) async {
     final channelId = _channelId;
     if (channelId == null) return;
+    final List<String> errors;
     try {
-      await api.changeSpeakingPermission(
+      errors = await api.changeSpeakingPermission(
         roomId: channelId,
         userId: userId,
         canPublish: canPublish,
       );
     } on TraqApiException catch (e) {
-      if (e.statusCode == 400 && !canPublish) {
+      if (e.message.contains('at least one')) {
         throw const CallException('発言権限を持つ人が1人もいなくなるため、外せません');
       }
       throw CallException('発言権限の変更に失敗しました: ${e.message}');
+    }
+    if (errors.isNotEmpty) {
+      throw CallException('発言権限の変更に失敗しました: ${errors.join(', ')}');
     }
   }
 
@@ -476,18 +480,19 @@ class QallCallController extends ChangeNotifier {
     if (local == null) return;
     if (canPublish) {
       if (await _requestMicrophonePermission()) {
-        await local.setMicrophoneEnabled(
-          true,
-          audioCaptureOptions: _micOptions,
-        );
-        await local.setMicrophoneEnabled(false);
+        final track = await LocalAudioTrack.create(_micOptions);
+        await track.mute(stopOnMute: false);
+        await local.publishAudioTrack(track);
+        _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
+      } else {
+        _notices.add('発言権限が付与されました。話すには端末の設定でマイクを許可してください');
       }
-      _notices.add('発言権限が付与されました。マイクをオンにすると話せます');
     } else {
       if (Platform.isIOS && BroadcastManager().isBroadcasting) {
         await BroadcastManager().requestStop();
       }
       unawaited(_background.setScreenSharing(false));
+      unawaited(_background.setCamera(false));
       _notices.add('発言権限がなくなりました');
     }
     await _updateNotification();
@@ -803,6 +808,10 @@ class QallCallController extends ChangeNotifier {
       case DataReceivedEvent():
         _handleData(event);
       case LocalTrackUnpublishedEvent(:final publication)
+          when publication.source == TrackSource.camera:
+        unawaited(_background.setCamera(false));
+        unawaited(_updateNotification());
+      case LocalTrackUnpublishedEvent(:final publication)
           when publication.source == TrackSource.screenShareVideo:
         // iOS のコントロールセンター等から共有を止めた場合
         unawaited(_background.setScreenSharing(false));
@@ -829,7 +838,7 @@ class QallCallController extends ChangeNotifier {
               .catchError((Object e) => debugPrint('permission change: $e')),
         );
       case RoomMetadataChangedEvent(:final metadata):
-        _isWebinar = _isWebinar || _roomIsWebinar(metadata);
+        _isWebinar = _roomIsWebinar(metadata);
       default:
         break;
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/providers.dart';
 import '../../widgets/user_avatar.dart';
 import '../settings/call_settings.dart';
 import 'call_controller.dart';
@@ -15,14 +16,33 @@ Future<void> showParticipantVolume(
   builder: (_) => _ParticipantVolumeSheet(participant: participant),
 );
 
+bool canSpeak(
+  WidgetRef ref,
+  QallCallController call,
+  CallParticipant participant,
+) {
+  final channelId = call.channelId;
+  final stored = channelId == null
+      ? null
+      : ref
+            .watch(qallRoomsProvider)
+            .value?[channelId]
+            ?.participants
+            .where((p) => p.identity == participant.identity)
+            .firstOrNull;
+  return stored?.canPublish ?? participant.canPublish;
+}
+
 class _SpeakingPermissionTile extends StatefulWidget {
   const _SpeakingPermissionTile({
     required this.call,
     required this.participant,
+    required this.canPublish,
   });
 
   final QallCallController call;
   final CallParticipant participant;
+  final bool canPublish;
 
   @override
   State<_SpeakingPermissionTile> createState() =>
@@ -54,7 +74,7 @@ class _SpeakingPermissionTileState extends State<_SpeakingPermissionTile> {
     contentPadding: EdgeInsets.zero,
     title: const Text('発言権限'),
     subtitle: const Text('発言権限を持つ人は、ほかの人の発言権限も変更できます'),
-    value: widget.participant.canPublish,
+    value: widget.canPublish,
     onChanged: _busy ? null : _change,
   );
 }
@@ -156,6 +176,7 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
                   _SpeakingPermissionTile(
                     call: call,
                     participant: participant,
+                    canPublish: canSpeak(ref, call, participant),
                   ),
               ],
             ),

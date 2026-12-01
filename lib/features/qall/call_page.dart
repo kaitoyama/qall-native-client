@@ -525,7 +525,7 @@ class _ParticipantTile extends ConsumerWidget {
         if ([
               ?participant.deviceLabel,
               if (ref.watch(qallCallProvider).isWebinar &&
-                  participant.canPublish)
+                  canSpeak(ref, ref.watch(qallCallProvider), participant))
                 '発言可',
             ].join(' ')
             case final label when label.isNotEmpty)
