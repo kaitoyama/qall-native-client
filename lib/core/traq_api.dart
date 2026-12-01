@@ -254,9 +254,10 @@ class TraqApi {
 
   Future<List<SoundboardItem>> getSoundboard() => _call(() async {
     final res = await _dio.get<List<dynamic>?>('/qall/soundboard');
-    return (res.data ?? const [])
-        .map((s) => SoundboardItem.fromJson(s as Map<String, dynamic>))
-        .toList();
+    return [
+      for (final s in res.data ?? const [])
+        if (s is Map<String, dynamic>) ?SoundboardItem.tryFromJson(s),
+    ];
   });
 
   /// サウンドボードの音を通話中のルームに流す。ルームに参加している必要がある。

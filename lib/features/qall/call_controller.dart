@@ -60,6 +60,16 @@ class CallParticipant {
   );
 }
 
+double participantVolumeOf({
+  required CallSettings settings,
+  required Map<String, double> deviceVolumes,
+  required String userId,
+  required String identity,
+  required int deviceCount,
+}) =>
+    (deviceCount > 1 ? deviceVolumes[identity] : null) ??
+    settings.userVolume(userId);
+
 List<CallParticipant> labelDevices(List<CallParticipant> participants) {
   final counts = <String, int>{};
   for (final p in participants) {
@@ -265,9 +275,16 @@ class QallCallController extends ChangeNotifier {
 
   final Map<String, double> _participantVolumes = {};
 
-  double participantVolume(CallParticipant participant) =>
-      _participantVolumes[participant.identity] ??
-      settings().userVolume(participant.userId);
+  int _deviceCount(String userId) =>
+      _liveKitParticipants.where((e) => e.$1 == userId).length;
+
+  double participantVolume(CallParticipant participant) => participantVolumeOf(
+    settings: settings(),
+    deviceVolumes: _participantVolumes,
+    userId: participant.userId,
+    identity: participant.identity,
+    deviceCount: _deviceCount(participant.userId),
+  );
 
   void setParticipantVolume(String identity, double volume) {
     _participantVolumes[identity] = volume;
@@ -688,8 +705,13 @@ class QallCallController extends ChangeNotifier {
       final volume = userId == null
           ? s.masterVolume
           : s.masterVolume *
-                (_participantVolumes[participant.identity] ??
-                    s.userVolume(userId));
+                participantVolumeOf(
+                  settings: s,
+                  deviceVolumes: _participantVolumes,
+                  userId: userId,
+                  identity: participant.identity,
+                  deviceCount: _deviceCount(userId),
+                );
       for (final pub in participant.audioTrackPublications) {
         final track = pub.track;
         if (track == null) continue;
@@ -792,6 +814,8 @@ class QallCallController extends ChangeNotifier {
         _playEffect('qall_joined');
       case ParticipantDisconnectedEvent(:final participant)
           when userIdFromIdentity(participant.identity) != null:
+        _participantVolumes.remove(participant.identity);
+        _applyVolumes();
         _playEffect('qall_left');
       case ParticipantPermissionsUpdatedEvent(
             :final participant,

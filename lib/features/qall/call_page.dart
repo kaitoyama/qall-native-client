@@ -574,7 +574,6 @@ class _VideoStageState extends ConsumerState<_VideoStage> {
             itemBuilder: (context, i) {
               final video = videos[i];
               return GestureDetector(
-                behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     fullscreenDialog: true,
