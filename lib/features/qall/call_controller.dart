@@ -27,6 +27,8 @@ class CallParticipant {
   const CallParticipant({
     required this.userId,
     required this.isLocal,
+    this.identity = '',
+    this.deviceLabel,
     this.canPublish = true,
     this.isSpeaking = false,
     this.isMuted = false,
@@ -37,10 +39,42 @@ class CallParticipant {
   final String userId;
   final bool isLocal;
 
+  final String identity;
+
+  final String? deviceLabel;
+
   final bool canPublish;
   final bool isSpeaking;
   final bool isMuted;
   final bool isScreenSharing;
+
+  CallParticipant withDeviceLabel(String? label) => CallParticipant(
+    userId: userId,
+    isLocal: isLocal,
+    identity: identity,
+    deviceLabel: label,
+    canPublish: canPublish,
+    isSpeaking: isSpeaking,
+    isMuted: isMuted,
+    isScreenSharing: isScreenSharing,
+  );
+}
+
+List<CallParticipant> labelDevices(List<CallParticipant> participants) {
+  final counts = <String, int>{};
+  for (final p in participants) {
+    counts[p.userId] = (counts[p.userId] ?? 0) + 1;
+  }
+  final indexes = <String, int>{};
+  return [
+    for (final p in participants)
+      if ((counts[p.userId] ?? 0) <= 1)
+        p.withDeviceLabel(null)
+      else
+        p.withDeviceLabel(
+          '端末${indexes[p.userId] = (indexes[p.userId] ?? 0) + 1}',
+        ),
+  ];
 }
 
 /// 画面に表示する映像トラック (画面共有 or カメラ)。
@@ -216,17 +250,36 @@ class QallCallController extends ChangeNotifier {
   }
 
   /// 自分を先頭にした参加者一覧。
-  List<CallParticipant> get participants => [
+  List<CallParticipant> get participants => labelDevices([
     for (final (userId, p) in _liveKitParticipants)
       CallParticipant(
         userId: userId,
         isLocal: p is LocalParticipant,
+        identity: p.identity,
         canPublish: p.permissions.canPublish,
         isSpeaking: p.isSpeaking,
         isMuted: !p.isMicrophoneEnabled(),
         isScreenSharing: p.isScreenShareEnabled(),
       ),
-  ];
+  ]);
+
+  final Map<String, double> _participantVolumes = {};
+
+  double participantVolume(CallParticipant participant) =>
+      _participantVolumes[participant.identity] ??
+      settings().userVolume(participant.userId);
+
+  void setParticipantVolume(String identity, double volume) {
+    _participantVolumes[identity] = volume;
+    _applyVolumes();
+    _notify();
+  }
+
+  void clearParticipantVolume(String identity) {
+    if (_participantVolumes.remove(identity) == null) return;
+    _applyVolumes();
+    _notify();
+  }
 
   /// 表示可能な映像。画面共有を先に並べる。
   List<CallVideo> get videos {
@@ -340,6 +393,7 @@ class QallCallController extends ChangeNotifier {
     _channelId = null;
     _isWebinar = false;
     _status = CallStatus.idle;
+    _participantVolumes.clear();
 
     await _stopFeed();
     unawaited(QallAudio.stopSpeaking().catchError((Object _) {}));
@@ -633,7 +687,9 @@ class QallCallController extends ChangeNotifier {
       // サウンドボードなど traQ ユーザーでない参加者はマスターボリュームのみ
       final volume = userId == null
           ? s.masterVolume
-          : s.effectiveVolume(userId);
+          : s.masterVolume *
+                (_participantVolumes[participant.identity] ??
+                    s.userVolume(userId));
       for (final pub in participant.audioTrackPublications) {
         final track = pub.track;
         if (track == null) continue;
