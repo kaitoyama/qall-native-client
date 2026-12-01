@@ -137,4 +137,8 @@ void main() {
       expect(item.stampId, isNull);
     });
   });
+
+  test('SoundboardItem.tryFromJson skips items without an id', () {
+    expect(SoundboardItem.tryFromJson({'name': 'broken'}), isNull);
+  });
 }

@@ -20,8 +20,6 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
 
   final CallParticipant participant;
 
-  bool get _perDevice => participant.deviceLabel != null;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final call = ref.watch(qallCallProvider);
@@ -30,8 +28,14 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
     );
     final notifier = ref.read(callSettingsProvider.notifier);
 
+    CallParticipant current() =>
+        call.participants
+            .where((p) => p.identity == participant.identity)
+            .firstOrNull ??
+        participant;
+
     void setVolume(double v) {
-      if (_perDevice) {
+      if (current().deviceLabel != null) {
         call.setParticipantVolume(participant.identity, v);
       } else {
         call.clearParticipantVolume(participant.identity);
@@ -42,6 +46,7 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
     return ListenableBuilder(
       listenable: call,
       builder: (context, _) {
+        final participant = current();
         final volume = call.participantVolume(participant);
         return SafeArea(
           child: Padding(
@@ -68,7 +73,7 @@ class _ParticipantVolumeSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (_perDevice)
+                if (participant.deviceLabel != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(

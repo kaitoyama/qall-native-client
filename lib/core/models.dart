@@ -243,6 +243,14 @@ class SoundboardItem {
     );
   }
 
+  static SoundboardItem? tryFromJson(Map<String, dynamic> json) {
+    try {
+      return SoundboardItem.fromJson(json);
+    } on TypeError {
+      return null;
+    }
+  }
+
   static const _nilUuid = '00000000-0000-0000-0000-000000000000';
 
   final String soundId;
