@@ -272,14 +272,18 @@ class QallCallController extends ChangeNotifier {
         local.getTrackPublicationBySource(TrackSource.microphone) == null;
 
     if (!stillAllowed()) return false;
-    final track = await muteBeforePublishing(
-      await LocalAudioTrack.create(_micOptions),
-    );
-    if (!stillAllowed()) {
+    final track = await LocalAudioTrack.create(_micOptions);
+    try {
+      await muteBeforePublishing(track);
+      if (!stillAllowed()) {
+        await track.stop();
+        return false;
+      }
+      await local.publishAudioTrack(track);
+    } catch (_) {
       await track.stop();
-      return false;
+      rethrow;
     }
-    await local.publishAudioTrack(track);
     await _applyNoiseReduction(settings());
     return true;
   }
@@ -513,8 +517,8 @@ class QallCallController extends ChangeNotifier {
       if (Platform.isIOS && BroadcastManager().isBroadcasting) {
         await BroadcastManager().requestStop();
       }
-      unawaited(_background.setScreenSharing(false));
-      unawaited(_background.setCamera(false));
+      await _background.setScreenSharing(false);
+      await _background.setCamera(false);
       _notices.add('発言権限がなくなりました');
     }
     await _updateNotification();
