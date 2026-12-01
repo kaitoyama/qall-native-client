@@ -234,12 +234,21 @@ class SoundboardItem {
   factory SoundboardItem.fromJson(Map<String, dynamic> json) {
     String? uuid(Object? v) =>
         v is String && isUuid(v) && v != _nilUuid ? v : null;
+    String? string(Object? v) => v is String ? v : null;
     return SoundboardItem(
-      soundId: json['soundId'] as String,
-      soundName: json['soundName'] as String? ?? '',
+      soundId: string(json['soundId']) ?? json['id'] as String,
+      soundName: string(json['soundName']) ?? string(json['name']) ?? '',
       stampId: uuid(json['stampId']),
       creatorId: uuid(json['creatorId']),
     );
+  }
+
+  static SoundboardItem? tryFromJson(Map<String, dynamic> json) {
+    try {
+      return SoundboardItem.fromJson(json);
+    } on TypeError {
+      return null;
+    }
   }
 
   static const _nilUuid = '00000000-0000-0000-0000-000000000000';

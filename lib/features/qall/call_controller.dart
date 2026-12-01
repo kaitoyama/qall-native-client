@@ -27,6 +27,8 @@ class CallParticipant {
   const CallParticipant({
     required this.userId,
     required this.isLocal,
+    this.identity = '',
+    this.deviceLabel,
     this.isSpeaking = false,
     this.isMuted = false,
     this.isScreenSharing = false,
@@ -35,9 +37,51 @@ class CallParticipant {
   /// traQ のユーザーID
   final String userId;
   final bool isLocal;
+
+  final String identity;
+
+  final String? deviceLabel;
+
   final bool isSpeaking;
   final bool isMuted;
   final bool isScreenSharing;
+
+  CallParticipant withDeviceLabel(String? label) => CallParticipant(
+    userId: userId,
+    isLocal: isLocal,
+    identity: identity,
+    deviceLabel: label,
+    isSpeaking: isSpeaking,
+    isMuted: isMuted,
+    isScreenSharing: isScreenSharing,
+  );
+}
+
+double participantVolumeOf({
+  required CallSettings settings,
+  required Map<String, double> deviceVolumes,
+  required String userId,
+  required String identity,
+  required int deviceCount,
+}) =>
+    (deviceCount > 1 ? deviceVolumes[identity] : null) ??
+    settings.userVolume(userId);
+
+List<CallParticipant> labelDevices(List<CallParticipant> participants) {
+  final counts = <String, int>{};
+  for (final p in participants) {
+    counts[p.userId] = (counts[p.userId] ?? 0) + 1;
+  }
+  final indexes = <String, int>{};
+  return [
+    for (final p in participants)
+      if ((counts[p.userId] ?? 0) <= 1)
+        p.withDeviceLabel(null)
+      else
+        p.withDeviceLabel(
+          '端末${indexes[p.userId] = (indexes[p.userId] ?? 0) + 1}',
+        ),
+  ];
 }
 
 /// 画面に表示する映像トラック (画面共有 or カメラ)。
@@ -210,16 +254,42 @@ class QallCallController extends ChangeNotifier {
   }
 
   /// 自分を先頭にした参加者一覧。
-  List<CallParticipant> get participants => [
+  List<CallParticipant> get participants => labelDevices([
     for (final (userId, p) in _liveKitParticipants)
       CallParticipant(
         userId: userId,
         isLocal: p is LocalParticipant,
+        identity: p.identity,
         isSpeaking: p.isSpeaking,
         isMuted: !p.isMicrophoneEnabled(),
         isScreenSharing: p.isScreenShareEnabled(),
       ),
-  ];
+  ]);
+
+  final Map<String, double> _participantVolumes = {};
+
+  int _deviceCount(String userId) =>
+      _liveKitParticipants.where((e) => e.$1 == userId).length;
+
+  double participantVolume(CallParticipant participant) => participantVolumeOf(
+    settings: settings(),
+    deviceVolumes: _participantVolumes,
+    userId: participant.userId,
+    identity: participant.identity,
+    deviceCount: _deviceCount(participant.userId),
+  );
+
+  void setParticipantVolume(String identity, double volume) {
+    _participantVolumes[identity] = volume;
+    _applyVolumes();
+    _notify();
+  }
+
+  void clearParticipantVolume(String identity) {
+    if (_participantVolumes.remove(identity) == null) return;
+    _applyVolumes();
+    _notify();
+  }
 
   /// 表示可能な映像。画面共有を先に並べる。
   List<CallVideo> get videos {
@@ -333,6 +403,7 @@ class QallCallController extends ChangeNotifier {
     _channelId = null;
     _isWebinar = false;
     _status = CallStatus.idle;
+    _participantVolumes.clear();
 
     await _stopFeed();
     unawaited(QallAudio.stopSpeaking().catchError((Object _) {}));
@@ -586,7 +657,14 @@ class QallCallController extends ChangeNotifier {
       // サウンドボードなど traQ ユーザーでない参加者はマスターボリュームのみ
       final volume = userId == null
           ? s.masterVolume
-          : s.effectiveVolume(userId);
+          : s.masterVolume *
+                participantVolumeOf(
+                  settings: s,
+                  deviceVolumes: _participantVolumes,
+                  userId: userId,
+                  identity: participant.identity,
+                  deviceCount: _deviceCount(userId),
+                );
       for (final pub in participant.audioTrackPublications) {
         final track = pub.track;
         if (track == null) continue;
@@ -689,6 +767,8 @@ class QallCallController extends ChangeNotifier {
         _playEffect('qall_joined');
       case ParticipantDisconnectedEvent(:final participant)
           when userIdFromIdentity(participant.identity) != null:
+        _participantVolumes.remove(participant.identity);
+        _applyVolumes();
         _playEffect('qall_left');
       case RoomMetadataChangedEvent(:final metadata):
         _isWebinar = _isWebinar || _roomIsWebinar(metadata);

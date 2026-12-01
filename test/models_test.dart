@@ -106,4 +106,39 @@ void main() {
     // トークンを平文で流さないよう http は https にする
     expect(normalizeOrigin('http://localhost:3000/'), 'https://localhost:3000');
   });
+
+  group('SoundboardItem.fromJson', () {
+    const soundId = '0193b7a5-6d5c-7c2e-8a3b-2f7f0e1a2b3c';
+    const stampId = '0193b7a5-6d5c-7c2e-8a3b-2f7f0e1a2b3d';
+
+    test('reads the fields in the API definition', () {
+      final item = SoundboardItem.fromJson({
+        'soundId': soundId,
+        'soundName': 'ding',
+        'stampId': stampId,
+        'creatorId': null,
+        'id': soundId,
+        'name': 'ding',
+      });
+      expect(item.soundId, soundId);
+      expect(item.soundName, 'ding');
+      expect(item.stampId, stampId);
+      expect(item.creatorId, isNull);
+    });
+
+    test('reads the fields older traQ servers returned', () {
+      final item = SoundboardItem.fromJson({
+        'id': soundId,
+        'name': 'ding',
+        'stampId': '00000000-0000-0000-0000-000000000000',
+      });
+      expect(item.soundId, soundId);
+      expect(item.soundName, 'ding');
+      expect(item.stampId, isNull);
+    });
+  });
+
+  test('SoundboardItem.tryFromJson skips items without an id', () {
+    expect(SoundboardItem.tryFromJson({'name': 'broken'}), isNull);
+  });
 }
