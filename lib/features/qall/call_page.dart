@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,7 @@ class CallPage extends ConsumerStatefulWidget {
 
 class _CallPageState extends ConsumerState<CallPage> {
   late final QallCallController _call;
+  late final StreamSubscription<String> _notices;
   bool _wasInCall = false;
 
   @override
@@ -36,12 +38,18 @@ class _CallPageState extends ConsumerState<CallPage> {
     _call = ref.read(qallCallProvider);
     _wasInCall = _call.inCall;
     _call.addListener(_onCallChanged);
+    _notices = _call.notices.listen((message) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    });
   }
 
   @override
   void dispose() {
     CallPage.isOpen = false;
     _call.removeListener(_onCallChanged);
+    unawaited(_notices.cancel());
     super.dispose();
   }
 
@@ -137,7 +145,7 @@ class _CallPageState extends ConsumerState<CallPage> {
               children: [
                 if (listenOnly)
                   MaterialBanner(
-                    content: const Text('ウェビナーのため発言権限がありません (視聴のみ)'),
+                    content: const Text('ウェビナーのため視聴のみです (発言権限を持つ人が付与できます)'),
                     leading: const Icon(Icons.headphones),
                     actions: const [SizedBox.shrink()],
                   ),
@@ -210,7 +218,7 @@ class _Controls extends StatelessWidget {
               _SmallButton(
                 icon: Icons.graphic_eq,
                 tooltip: 'サウンドボード',
-                onPressed: connected ? () => showSoundboard(context) : null,
+                onPressed: canPublish ? () => showSoundboard(context) : null,
               ),
               _SmallButton(
                 icon: call.isSpeakerOn ? Icons.volume_up : Icons.hearing,
@@ -514,7 +522,13 @@ class _ParticipantTile extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.labelMedium,
         ),
-        if (participant.deviceLabel case final label?)
+        if ([
+              ?participant.deviceLabel,
+              if (ref.watch(qallCallProvider).isWebinar &&
+                  canSpeak(ref, ref.watch(qallCallProvider), participant))
+                '発言可',
+            ].join(' ')
+            case final label when label.isNotEmpty)
           Text(
             label,
             maxLines: 1,
